@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="ar">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>لعبة الرمي - الشخصية الكرتونية على الشرفة</title>
+<style>
+  :root{
+    --bg:#eef2f6;
+    --ground:#2f4b3b;
+    --player:#264653;
+    --target:#6c4f3d;
+    --tomato:#d62828;
+    --shoe:#2b2d42;
+    --panel:#ffffffcc;
+    --text:#0b1320;
+  }
+  body{margin:0;font-family:system-ui,Segoe UI,Roboto,Arial; background:linear-gradient(#cfe8ff, #eef6ff); color:var(--text); display:flex;align-items:center;justify-content:center;height:100vh;}
+  .wrap{width:100%;max-width:760px;padding:14px; box-sizing:border-box;}
+  header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+  h1{font-size:18px;margin:0}
+  .panel{background:var(--panel);padding:10px;border-radius:10px;display:flex;gap:12px;align-items:center;box-shadow:0 6px 20px rgba(10,20,40,0.08)}
+  #game{margin-top:12px;background:linear-gradient(#87ceeb,#d9f1ff);border-radius:14px;padding:12px;box-shadow:0 10px 30px rgba(2,10,30,0.08)}
+  canvas{display:block;border-radius:8px;background:linear-gradient(#c7ecff,#9fe1ff);}
+  .controls{display:flex;gap:8px;align-items:center}
+  button{padding:8px 10px;border-radius:8px;border:1px solid rgba(0,0,0,0.06);background:white;cursor:pointer}
+  .small{font-size:13px;opacity:0.9}
+  .info{display:flex;gap:12px;align-items:center}
+  .big{font-weight:700;font-size:16px}
+  @media (max-width:560px){
+    .wrap{padding:8px}
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>لعبة الرمي - شخصية كرتونية على الشرفة</h1>
+      <div class="panel">
+        <div class="info">
+          <div>النتيجة: <span id="score" class="big">0</span></div>
+          <div>إصابات الشرفة: <span id="hits" class="big">0</span></div>
+          <div>مخزن الطماطم: <span id="tomCount" class="big">10</span></div>
+          <div>مخزن الأحذية: <span id="shoeCount" class="big">5</span></div>
+        </div>
+      </div>
+    </header>
+
+    <div id="game">
+      <canvas id="canvas" width="760" height="420" aria-label="لوحة اللعبة"></canvas>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
+        <div class="controls">
+          <button id="btnTom">اختيار: طماطم (T)</button>
+          <button id="btnShoe">اختيار: حذاء (S)</button>
+          <button id="btnRestart">إعادة اللعبة</button>
+        </div>
+        <div class="small">اسحب من اللاعب في الأسفل نحو الشرفة ثم حرر لإطلاق المقذوف — على الموبايل اضغط واسحب ثم ارفع الإصبع</div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const hitsEl = document.getElementById('hits');
+  const tomCountEl = document.getElementById('tomCount');
+  const shoeCountEl = document.getElementById('shoeCount');
+  const btnTom = document.getElementById('btnTom');
+  const btnShoe = document.getElementById('btnShoe');
+  const btnRestart = document.getElementById('btnRestart');
+
+  const W = canvas.width, H = canvas.height;
+  const groundY = H - 60;
+
+  let score = 0;
+  let hits = 0;
+  let tomCount = 10;
+  let shoeCount = 5;
+  let ammoType = 'tomato';
+  let projectiles = [];
+  let target = { x: W*0.7, y: 80, w: 140, h: 90, hp: 5 };
+  let isAiming = false;
+  let aimStart = null;
+  let aimPos = {x:0,y:0};
+  let gameOver = false;
+
+  function drawScene(){
+    ctx.clearRect(0,0,W,H);
+
+    // مبنى وشرفة
+    ctx.fillStyle = '#d0d0d0';
+    ctx.fillRect(W*0.6 - 20, 0, W*0.4 + 20, groundY);
+    ctx.fillStyle = '#8b7d6b';
+    ctx.fillRect(target.x - 10, target.y + target.h - 10, target.w + 20, 18);
+    ctx.fillStyle = '#f4f1ea';
+    ctx.fillRect(target.x, target.y, target.w, target.h);
+
+    // شخصية كرتونية على الشرفة
+    // رأس كبير مبتسم
+    ctx.fillStyle = '#ffd966';
+    ctx.beginPath();
+    ctx.ellipse(target.x + target.w/2, target.y + 26, 24, 30, 0, 0, Math.PI*2);
+    ctx.fill();
+    // عيون
+    ctx.fillStyle = 'black';
+    ctx.beginPath();
+    ctx.ellipse(target.x + target.w/2 - 10, target.y + 20, 5, 8, 0, 0, Math.PI*2);
+    ctx.ellipse(target.x + target.w/2 + 10, target.y + 20, 5, 8, 0, 0, Math.PI*2);
+    ctx.fill();
+    // ابتسامة كبيرة
+    ctx.strokeStyle = 'black';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(target.x + target.w/2, target.y + 38, 14, 0, Math.PI);
+    ctx.stroke();
+    // جسم مبسط - قميص أزرق
+    ctx.fillStyle = '#3a86ff';
+    ctx.fillRect(target.x + target.w/2 - 20, target.y + 55, 40, 40);
+
+    // نص الاسم (كرتوني)
+    ctx.fillStyle = '#0b1320';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('شخصية كرتونية', target.x + target.w/2, target.y + target.h + 20);
+
+    // الأرض واللاعب
+    ctx.fillStyle = '#a3d39c';
+    ctx.fillRect(0, groundY, W, H-groundY);
+    ctx.fillStyle = '#2d5052';
+    ctx.beginPath();
+    ctx.arc(110, groundY-10, 18, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = '#083344';
+    ctx.fillRect(95, groundY+8, 30, 22);
+
+    // المقذوفات (طماطم أو حذاء)
+    projectiles.forEach(p => {
+      if (p.type === 'tomato') {
+        ctx.fillStyle = '#d62828';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 9, 0, Math.PI*2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#2b2d42';
+        ctx.fillRect(p.x-10, p.y-6, 20, 12);
+        ctx.fillStyle = '#9aa0b3';
+        ctx.fillRect(p.x-6, p.y-3, 12, 6);
+      }
+    });
+
+    // مؤشر السحب إذا يهدف
+    if (isAiming && aimStart) {
+      const dx = aimStart.x - aimPos.x;
+      const dy = aimStart.y - aimPos.y;
+      const power = Math.min(Math.hypot(dx,dy), 220);
+      ctx.strokeStyle = 'rgba(20,20,20,0.5)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(110, groundY-10);
+      const midX = 110 + (dx/Math.hypot(dx||1,dy||1)) * (power/2);
+      const midY = groundY-10 + (dy/Math.hypot(dx||1,dy||1)) * (power/2);
+      ctx.quadraticCurveTo(midX, midY, 110 + dx, groundY-10 + dy);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(0,0,0,0.2)';
+      ctx.fillRect(10,10,200,12);
+      ctx.fillStyle = (ammoType==='tomato')? '#d62828' : '#2b2d42';
+      ctx.fillRect(10,10,(power/220)*200,12);
+      ctx.strokeStyle = '#00000022';
+      ctx.strokeRect(10,10,200,12);
+    }
+  }
+
+  function update(dt){
+    if (gameOver) return;
+    projectiles.forEach(p => {
+      p.vy += 0.5 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+
+      const tx = target.x, ty = target.y, tw = target.w, th = target.h;
+      if (!p.hit && p.x > tx && p.x < tx+tw && p.y > ty && p.y < ty+th+18) {
+        p.hit = true;
+        hits++;
+        hitsEl.textContent = hits;
+        score += (p.type==='tomato')? 10 : 20;
+        scoreEl.textContent = score;
+        target.hp -= (p.type==='tomato')? 1 : 2;
+        spawnHitEffect(p.x, p.y);
+        if (target.hp <= 0) {
+          gameOver = true;
+          setTimeout(()=> {
+            alert('انتهت اللعبة! مجموع نقاطك: ' + score);
+          }, 120);
+        }
+      }
+    });
+
+    projectiles = projectiles.filter(p => p.y < H + 50 && p.x > -50 && p.x < W+50 && !p.collected);
+    updateEffects(dt);
+  }
+
+  let effects = [];
+  function spawnHitEffect(x,y){
+    effects.push({x,y,t:0});
+  }
+  function updateEffects(dt){
+    effects.forEach(e => e.t += dt);
+    effects = effects.filter(e => e.t < 30);
+  }
+  function renderEffects(){
+    effects.forEach(e => {
+      ctx.fillStyle = 'rgba(220,40,40,' + (1 - e.t/30) + ')';
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, 6 + e.t/3, 0, Math.PI*2);
+      ctx.fill();
+    });
+  }
+
+  let last = performance.now();
+  function loop(now){
+    const dt = Math.min((now - last)/16, 3);
+    last = now;
+    drawScene();
+    renderEffects();
+    update(dt);
+    requestAnimationFrame(loop);
+  }
+
+  function fireFromAim(start, end){
+    if (gameOver) return;
+    const dx = start.x - end.x;
+    const dy = start.y - end.y;
+    const power = Math.min(Math.hypot(dx,dy), 220);
+    if (power < 8) return;
+    if (ammoType === 'tomato' && tomCount <= 0) { alert('نفدت الطماطم'); return; }
+    if (ammoType === 'shoe' && shoeCount <= 0) { alert('نفدّت الأحذية'); return; }
+
+    if (ammoType === 'tomato') { tomCount--; tomCountEl.textContent = tomCount; }
+    else { shoeCount--; shoeCountEl.textContent = shoeCount; }
+
+    const angle = Math.atan2(dy, dx);
+    const speed = (power/220) * 18 + 6;
+    const vx = -Math.cos(angle) * speed;
+    const vy = -Math.sin(angle) * speed;
+
+    const p = {
+      x: 110,
+      y: groundY-10,
+      vx, vy,
+      type: ammoType,
+      hit: false
+    };
+    projectiles.push(p);
+  }
+
+  function getPosFromEvent(e){
+    if (e.touches && e.touches[0]) return {x: e.touches[0].clientX - canvas.getBoundingClientRect().left, y: e.touches[0].clientY - canvas.getBoundingClientRect().top};
+    return {x: e.clientX - canvas.getBoundingClientRect().left, y: e.clientY - canvas.getBoundingClientRect().top};
+  }
+
+  canvas.addEventListener('mousedown', (ev) => {
+    isAiming = true;
+    aimStart = getPosFromEvent(ev);
+    aimPos = aimStart;
+  });
+  canvas.addEventListener('mousemove', (ev) => {
+    if (!isAiming) return;
+    aimPos = getPosFromEvent(ev);
+  });
+  window.addEventListener('mouseup', (ev) => {
+    if (!isAiming) return;
+    const end = getPosFromEvent(ev);
+    fireFromAim(aimStart, end);
+    isAiming = false;
+    aimStart = null;
+  });
+
+  canvas.addEventListener('touchstart', (ev) => {
+    ev.preventDefault();
+    isAiming = true;
+    aimStart = getPosFromEvent(ev);
+    aimPos = aimStart;
+  }, {passive:false});
+  canvas.addEventListener('touchmove', (ev) => {
+    ev.preventDefault();
+    if (!isAiming) return;
+    aimPos = getPosFromEvent(ev);
+  }, {passive:false});
+  canvas.addEventListener('touchend', (ev) => {
+    if (!isAiming) return;
+    fireFromAim(aimStart, aimPos);
+    isAiming = false;
+    aimStart = null;
+  });
+
+  btnTom.addEventListener('click', () => { ammoType='tomato'; btnTom.style.borderColor='black'; btnShoe.style.borderColor=''; });
+  btnShoe.addEventListener('click', () => { ammoType='shoe'; btnShoe.style.borderColor='black'; btnTom.style.borderColor=''; });
+
+  window.addEventListener('keydown', (e)=>{
+    if (e.key.toLowerCase() === 't') { ammoType='tomato'; btnTom.style.borderColor='black'; btnShoe.style.borderColor=''; }
+    if (e.key.toLowerCase() === 's') { ammoType='shoe'; btnShoe.style.borderColor='black'; btnTom.style.borderColor=''; }
+    if (e.key.toLowerCase() === 'r') restart();
+  });
+
+  btnRestart.addEventListener('click', restart);
+
+  function restart(){
+    score = 0; hits = 0; tomCount = 10; shoeCount = 5; ammoType='tomato';
+    projectiles = []; effects = [];
+    target = { x: W*0.7, y: 80, w: 140, h: 90, hp: 5 };
+    gameOver = false;
+    scoreEl.textContent = score;
+    hitsEl.textContent = hits;
+    tomCountEl.textContent = tomCount;
+    shoeCountEl.textContent = shoeCount;
+    btnTom.style.borderColor='black';
+    btnShoe.style.borderColor='';
+  }
+
+  restart();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
